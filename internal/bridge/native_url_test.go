@@ -78,9 +78,9 @@ func TestNativeSpeechOmitsURLsAndKeepsAnswer(t *testing.T) {
 				}
 				close(release)
 			}
-			wantSpeech := spoken
+			wantSpeech := "sil <[150]> " + spoken
 			if tc.markup {
-				wantSpeech = whisper + spoken
+				wantSpeech = "sil <[150]> " + whisper + spoken
 			}
 			for {
 				frame := nextSoundFrame(t, up)

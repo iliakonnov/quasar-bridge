@@ -193,7 +193,11 @@ func TestWaitMusicPlaysOnlyForLLMAndSharesSpeechStream(t *testing.T) {
 			}
 			close(release)
 			final := nextSoundFrame(t, up).Client.GetEvent()
-			if final.GetTtsGenerate().GetText() != "Готовый ответ" {
+			wantFinal := "Готовый ответ"
+			if tc.route == "llm" {
+				wantFinal = "sil <[150]> " + wantFinal
+			}
+			if final.GetTtsGenerate().GetText() != wantFinal {
 				t.Fatal("missing final synthesis")
 			}
 			speech := []byte{0xf8, 0x24, 0x91}

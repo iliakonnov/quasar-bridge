@@ -79,3 +79,7 @@
 | <a id="журнал-airplay-в-браузере"></a>Журнал AirPlay в браузере | [Открыть раздел](https://github.com/skrashevich/quasar-bridge/wiki/Веб-панель#журнал-airplay-в-браузере) |
 | <a id="проверка-airplay-командами"></a>Проверка AirPlay командами | [Открыть раздел](https://github.com/skrashevich/quasar-bridge/wiki/AirPlay#проверка-airplay-командами) |
 | <a id="экспериментальный-автоответ-шёпотом"></a>Экспериментальный автоответ шёпотом | [Открыть раздел](https://github.com/skrashevich/quasar-bridge/wiki/Автоматический-шёпот#экспериментальный-автоответ-шёпотом) |
+
+## Короткая пауза перед ответом модели
+
+См. [Короткая пауза перед ответом модели](speech-lead-in.md).

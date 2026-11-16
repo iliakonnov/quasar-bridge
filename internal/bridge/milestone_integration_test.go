@@ -144,8 +144,12 @@ func TestMilestoneWakewordPromptsWhisper(t *testing.T) {
 					for synthesis.Kind() != "TtsGenerate" {
 						synthesis = nextSoundFrame(t, up)
 					}
-					if got := synthesis.Client.GetEvent().GetTtsGenerate().GetText(); got != turn.speech {
-						t.Fatalf("turn %d speech=%q, want %q", index, got, turn.speech)
+					wantSpeech := "sil <[150]> " + turn.speech
+					if rest, ok := strings.CutPrefix(turn.speech, `<speaker is_whisper="true">`); ok {
+						wantSpeech = `<speaker is_whisper="true">sil <[150]> ` + rest
+					}
+					if got := synthesis.Client.GetEvent().GetTtsGenerate().GetText(); got != wantSpeech {
+						t.Fatalf("turn %d speech=%q, want %q", index, got, wantSpeech)
 					}
 					packets := [][]byte{{0xf8, 0x12, 0x34, 0x56}}
 					if strings.Contains(turn.speech, "<speaker") {

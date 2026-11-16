@@ -131,8 +131,12 @@ func TestMilestoneNativeDiagnosticsWakewordWhisper(t *testing.T) {
 				t.Fatalf("%s was sent without the execution gate", turn.id)
 			}
 			if synthesis := event.GetTtsGenerate(); synthesis != nil {
-				if synthesis.GetText() != turn.speech {
-					t.Fatalf("%s synthesis=%q, want %q", turn.id, synthesis.GetText(), turn.speech)
+				wantSpeech := turn.speech
+				if turn.id == "model" {
+					wantSpeech = "sil <[150]> " + wantSpeech
+				}
+				if synthesis.GetText() != wantSpeech {
+					t.Fatalf("%s synthesis=%q, want %q", turn.id, synthesis.GetText(), wantSpeech)
 				}
 				break
 			}

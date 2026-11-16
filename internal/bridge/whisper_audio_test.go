@@ -91,7 +91,7 @@ func TestAutomaticWhisperJoinsSpeechSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 	generated := nextSoundFrame(t, up).Client.GetEvent()
-	if got := generated.GetTtsGenerate().GetText(); got != `<speaker is_whisper="true">Готово.` {
+	if got := generated.GetTtsGenerate().GetText(); got != `<speaker is_whisper="true">sil <[150]> Готово.` {
 		t.Fatalf("synthesis = %q", got)
 	}
 	first, second := []byte{0xf8, 0x12, 0x34, 0x56}, []byte{0xf8, 0x65, 0x43, 0x21}

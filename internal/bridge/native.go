@@ -855,6 +855,11 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 	if result.Route == "llm" {
 		voice = speechText(voice)
 		speech = speechText(speech)
+		// Give the speaker decoder a short silent lead-in before local model speech.
+		// Keep padding out of displayed text, history, and progress setup audio.
+		if strings.TrimSpace(speech) != "" {
+			speech = "sil <[150]> " + speech
+		}
 	}
 	if p.streaming {
 		return n.finishDeferred(p, text, voice, speech)
