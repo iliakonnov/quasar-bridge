@@ -31,7 +31,7 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 	const wantPerson = "PersId-9f410c41-7c3ee43-abfa7d5c-ead3eea4#OriginDeviceId-LG0000000000001357510000fe19bce9"
 
 	var mu sync.Mutex
-	var searchUser, savedUser string
+	var searchUser, savedUser, savedMsg string
 	saved := make(chan struct{}, 1)
 
 	memSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +45,11 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 			_, _ = w.Write([]byte(`{"results":[{"id":"mem-1","memory":"Предпочитает зелёный чай"}]}`))
 		case "/memories":
 			savedUser, _ = body["user_id"].(string)
+			if msgs, ok := body["messages"].([]any); ok && len(msgs) > 0 {
+				if first, ok := msgs[0].(map[string]any); ok {
+					savedMsg, _ = first["content"].(string)
+				}
+			}
 			_, _ = w.Write([]byte(`{"results":[]}`))
 			select {
 			case saved <- struct{}{}:
@@ -61,11 +66,14 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 	memCfg.BaseURL = memSrv.URL
 	memClient := memory.New(memCfg, "")
 
-	var gotSystemPrompt string
+	var gotSystemPrompt, gotUserMsg string
 	engine := &Engine{
 		LLM: personTestCompleter(func(_ context.Context, messages []llm.Message, _ bool) (string, error) {
 			if len(messages) > 0 {
 				gotSystemPrompt = messages[0].Content
+			}
+			if len(messages) > 1 {
+				gotUserMsg = messages[len(messages)-1].Content
 			}
 			return "Завари зелёный чай.", nil
 		}),
@@ -120,8 +128,12 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 	if res.Answer != "Завари зелёный чай." {
 		t.Fatalf("unexpected answer: %q", res.Answer)
 	}
-	if !strings.Contains(gotSystemPrompt, "Предпочитает зелёный чай") {
-		t.Fatalf("recalled memory missing from system prompt: %q", gotSystemPrompt)
+	if !strings.Contains(gotSystemPrompt, "Предпочитает зелёный чай") || !strings.Contains(gotSystemPrompt, wantPerson) {
+		t.Fatalf("recalled memory or speaker missing from system prompt: %q", gotSystemPrompt)
+	}
+	wantTagged := "[speaker: " + wantPerson + "] Что мне выпить?"
+	if gotUserMsg != wantTagged {
+		t.Fatalf("LLM user message=%q, want %q", gotUserMsg, wantTagged)
 	}
 
 	select {
@@ -132,10 +144,13 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if searchUser != wantPerson {
-		t.Fatalf("search user_id=%q, want %q", searchUser, wantPerson)
+	if searchUser != "household" {
+		t.Fatalf("search user_id=%q, want household", searchUser)
 	}
-	if savedUser != wantPerson {
-		t.Fatalf("saved user_id=%q, want %q", savedUser, wantPerson)
+	if savedUser != "household" {
+		t.Fatalf("saved user_id=%q, want household", savedUser)
+	}
+	if savedMsg != wantTagged {
+		t.Fatalf("saved user message=%q, want %q", savedMsg, wantTagged)
 	}
 }

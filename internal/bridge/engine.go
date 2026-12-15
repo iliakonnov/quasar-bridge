@@ -251,22 +251,22 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 		return r, context.Canceled
 	}
 	system := e.effectiveSystemPrompt()
-	memoryUserID := ""
-	memoryPrompt := ""
-	if e.Memory != nil {
-		memoryUserID = memory.UserID(ctx, e.MemoryConfig.EffectiveDefaultUserID())
-		if e.MemoryConfig.AutoRecallEnabled() {
-			items, memErr := e.Memory.Search(ctx, memoryUserID, text, e.MemoryConfig.SearchLimit)
-			if memErr != nil {
-				slog.Warn("memory_recall_failed", "error", memErr)
-			} else {
-				memoryPrompt = memory.FormatForPrompt(items)
-			}
+	personID := memory.PersonID(ctx)
+	taggedText := memory.TagUserMessage(personID, text)
+	sharedUserID := e.MemoryConfig.EffectiveDefaultUserID()
+	var recalled []memory.Item
+	if e.Memory != nil && e.MemoryConfig.AutoRecallEnabled() {
+		items, memErr := e.Memory.Search(ctx, sharedUserID, taggedText, e.MemoryConfig.SearchLimit)
+		if memErr != nil {
+			slog.Warn("memory_recall_failed", "error", memErr)
+		} else {
+			recalled = items
 		}
 	}
+	memoryPrompt := memory.FormatForPrompt(personID, recalled)
 	messages := []llm.Message{{Role: "system", Content: system + e.ttsInstructions() + memoryPrompt}}
 	messages = append(messages, snapshot.Messages...)
-	messages = append(messages, llm.Message{Role: "user", Content: text})
+	messages = append(messages, llm.Message{Role: "user", Content: taggedText})
 	messages = e.modelMessages(messages)
 	private := snapshot.PrivateHistory
 	var answer string
@@ -291,8 +291,8 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 	}
 	if e.Memory != nil && e.MemoryConfig.AutoSaveEnabled() && !private && strings.TrimSpace(r.Answer) != "" {
 		memClient := e.Memory
-		uid := memoryUserID
-		userText, assistantText := text, r.Answer
+		uid := sharedUserID
+		userText, assistantText := taggedText, r.Answer
 		go func() {
 			saveCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()

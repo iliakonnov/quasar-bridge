@@ -104,10 +104,14 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil || strings.TrimSpace(p.Fact) == "" {
 			return nil, errors.New("remember_memory requires a non-empty fact")
 		}
-		uid := memory.UserID(ctx, t.MemoryDefaultUser)
+		uid := strings.TrimSpace(t.MemoryDefaultUser)
+		if uid == "" {
+			uid = "household"
+		}
+		fact := memory.TagUserMessage(memory.PersonID(ctx), strings.TrimSpace(p.Fact))
 		saveCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if err := t.Memory.Add(saveCtx, uid, []memory.Message{{Role: "user", Content: strings.TrimSpace(p.Fact)}}); err != nil {
+		if err := t.Memory.Add(saveCtx, uid, []memory.Message{{Role: "user", Content: fact}}); err != nil {
 			return nil, err
 		}
 		return map[string]any{"status": "saved"}, nil
@@ -125,7 +129,10 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 		if p.Limit > 20 {
 			p.Limit = 20
 		}
-		uid := memory.UserID(ctx, t.MemoryDefaultUser)
+		uid := strings.TrimSpace(t.MemoryDefaultUser)
+		if uid == "" {
+			uid = "household"
+		}
 		items, err := t.Memory.Search(ctx, uid, p.Query, p.Limit)
 		if err != nil {
 			return nil, err

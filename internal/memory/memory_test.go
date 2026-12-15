@@ -30,12 +30,15 @@ func TestUserLookupFallback(t *testing.T) {
 	}
 	person := ""
 	ctx := WithUserLookup(context.Background(), func() string { return person })
-	if got := UserID(ctx, ""); got != "default" {
-		t.Fatalf("empty lookup=%q, want default", got)
+	if got := UserID(ctx, ""); got != "household" {
+		t.Fatalf("empty lookup=%q, want household", got)
 	}
 	person = "PersId-9f410c41#OriginDeviceId-LG123"
-	if got := UserID(ctx, "default"); got != person {
+	if got := UserID(ctx, "household"); got != person {
 		t.Fatalf("resolved=%q, want %q", got, person)
+	}
+	if got := TagUserMessage(person, "Привет"); got != "[speaker: "+person+"] Привет" {
+		t.Fatalf("tagged=%q", got)
 	}
 }
 
@@ -78,8 +81,8 @@ func TestClientSearchAddDelete(t *testing.T) {
 	if len(items) != 1 || items[0].ID != "m1" || items[0].Memory != "Любит эспрессо" {
 		t.Fatalf("unexpected items: %+v", items)
 	}
-	prompt := FormatForPrompt(items)
-	if !strings.Contains(prompt, "[id=m1] Любит эспрессо") {
+	prompt := FormatForPrompt("PersId-1", items)
+	if !strings.Contains(prompt, "PersId-1") || !strings.Contains(prompt, "[id=m1] Любит эспрессо") {
 		t.Fatalf("unexpected formatted prompt: %q", prompt)
 	}
 

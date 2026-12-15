@@ -28,7 +28,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		Enabled:       false,
-		DefaultUserID: "default",
+		DefaultUserID: "household",
 		SearchLimit:   5,
 		TimeoutMS:     3000,
 	}
@@ -46,7 +46,7 @@ func (c Config) EffectiveDefaultUserID() string {
 	if id := strings.TrimSpace(c.DefaultUserID); id != "" {
 		return id
 	}
-	return "default"
+	return "household"
 }
 
 func (c Config) Validate() error {
@@ -75,17 +75,32 @@ func WithUserLookup(ctx context.Context, lookup func() string) context.Context {
 	return context.WithValue(ctx, userLookupKey{}, lookup)
 }
 
-// UserID resolves the current speaker's PersonId or returns fallback ("default" if empty).
-func UserID(ctx context.Context, fallback string) string {
+// PersonID resolves the current speaker's PersonId from MatchedUser, or "" if unknown.
+func PersonID(ctx context.Context) string {
 	if lookup, ok := ctx.Value(userLookupKey{}).(func() string); ok && lookup != nil {
-		if id := strings.TrimSpace(lookup()); id != "" {
-			return id
-		}
+		return strings.TrimSpace(lookup())
+	}
+	return ""
+}
+
+// UserID resolves the current speaker's PersonId or returns fallback ("household" if empty).
+func UserID(ctx context.Context, fallback string) string {
+	if id := PersonID(ctx); id != "" {
+		return id
 	}
 	if id := strings.TrimSpace(fallback); id != "" {
 		return id
 	}
-	return "default"
+	return "household"
+}
+
+// TagUserMessage embeds the speaker's PersonId into a user message when known.
+func TagUserMessage(personID, text string) string {
+	personID = strings.TrimSpace(personID)
+	if personID == "" {
+		return text
+	}
+	return "[speaker: " + personID + "] " + text
 }
 
 type Message struct {
@@ -237,21 +252,29 @@ func filterItems(items []Item) []Item {
 	return out
 }
 
-// FormatForPrompt formats recalled memories into a concise system prompt appendix.
-func FormatForPrompt(items []Item) string {
-	if len(items) == 0 {
+// FormatForPrompt formats speaker identity and recalled shared memories into a concise system prompt appendix.
+func FormatForPrompt(personID string, items []Item) string {
+	personID = strings.TrimSpace(personID)
+	if personID == "" && len(items) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\nПамять о текущем собеседнике (учитывай при ответе; не упоминай источник памяти без явной просьбы):")
-	for _, item := range items {
-		b.WriteString("\n- ")
-		if item.ID != "" {
-			b.WriteString("[id=")
-			b.WriteString(item.ID)
-			b.WriteString("] ")
+	if personID != "" {
+		b.WriteString("\nТекущий собеседник (speaker_id): ")
+		b.WriteString(personID)
+		b.WriteString(". Используй этот идентификатор, чтобы различать пользователей и соотносить с ними факты из памяти; никогда не озвучивай сырой speaker_id вслух.")
+	}
+	if len(items) > 0 {
+		b.WriteString("\nОбщая память дома (учитывай при ответе; не упоминай источник памяти без явной просьбы):")
+		for _, item := range items {
+			b.WriteString("\n- ")
+			if item.ID != "" {
+				b.WriteString("[id=")
+				b.WriteString(item.ID)
+				b.WriteString("] ")
+			}
+			b.WriteString(item.Memory)
 		}
-		b.WriteString(item.Memory)
 	}
 	return b.String()
 }
