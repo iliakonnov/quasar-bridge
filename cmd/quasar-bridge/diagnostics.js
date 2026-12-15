@@ -18,6 +18,7 @@ const settingLabels = {
   mode: "Режим Bridge", listen: "Адрес HTTP-сервера", upstream: "Сервер Алисы", allowed_ips: "Разрешённые адреса",
   llm_base_url: "Адрес сервера модели", llm_model: "Модель", llm_system_prompt: "Системный промпт", llm_api: "Формат API", llm_reasoning_effort: "Усилие рассуждения", llm_max_output_tokens: "Максимум токенов ответа", llm_hosted_tools: "Серверные инструменты", llm_chat_parameters: "Параметры генерации", llm_strip_prefixes: "Обращения к модели", llm_tts_markup: "Голоса и звуковые эффекты", stream_llm_speech: "Потоковая озвучка ответа", home_warm_area: "Область Home Assistant", listen_after_reply: "Слушать после ответа",
   "tts.enabled": "Настройки голоса (TTS)", "tts.yandex_voice": "Голос Яндекса", "tts.yandex_emotion": "Эмоция голоса", "tts.yandex_speed": "Скорость речи", "tts.revoice_yandex": "Переозвучивать ответы Алисы",
+  "memory.enabled": "Долговременная память (Mem0)", "memory.search_limit": "Фактов памяти на запрос", "memory.timeout_ms": "Тайм-аут поиска памяти, мс",
   "dialogue_context.enabled": "Контекст диалога", "dialogue_context.ttl_seconds": "Время жизни контекста, с", "dialogue_context.max_turns": "Пар вопрос / ответ", "dialogue_context.max_chars": "Максимум символов контекста",
   "local_progress.enabled": "Звук ожидания ответа", "local_progress.after_ms": "Задержка первого звука, мс", "local_progress.interval_ms": "Интервал повторения, мс",
   "conversation_log.enabled": "Запись диалогов", "conversation_log.max_size_mb": "Размер журнала, МиБ", "conversation_log.max_backups": "Число архивов", "conversation_log.max_text_chars": "Символов в записи",
@@ -163,6 +164,7 @@ function settingGroup(path) {
   if (path.startsWith("diagnostics.") || ["mode", "listen", "upstream", "allowed_ips"].includes(path)) return "Bridge и доступ к панели";
   if (path.startsWith("llm_") || path === "stream_llm_speech") return "Модель и ответы";
   if (path.startsWith("tts.")) return "Голос и синтез (TTS)";
+  if (path.startsWith("memory.")) return "Память (Mem0)";
   if (path.startsWith("routing.")) return "Маршрутизация";
   if (path.startsWith("dialogue_context.") || path.startsWith("local_progress.") || path === "listen_after_reply") return "Диалог и ожидание";
   if (path.startsWith("assistant_tools.")) return "Инструменты модели";

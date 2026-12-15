@@ -28,6 +28,7 @@ import (
 	"github.com/skrashevich/quasar-bridge/internal/home"
 	"github.com/skrashevich/quasar-bridge/internal/journal"
 	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
 	"github.com/skrashevich/quasar-bridge/internal/update"
 	"github.com/skrashevich/quasar-bridge/internal/voice"
 	"github.com/skrashevich/quasar-bridge/internal/wire"
@@ -209,6 +210,12 @@ func main() {
 	logs := new(journal.Writer)
 	lc := newLLMClient(cfg, os.Getenv("QUASAR_LLM_API_KEY"))
 	engine := &bridge.Engine{LLM: lc, SystemPrompt: cfg.LLMSystemPrompt, Dialogue: dialogue.New(cfg.DialogueContext), StripPrefixes: cfg.LLMStripPrefixes, TTSMarkup: cfg.LLMTTSMarkup}
+	var memClient *memory.Client
+	if cfg.Memory.Enabled {
+		memClient = memory.New(cfg.Memory, os.Getenv("QUASAR_MEM0_API_KEY"))
+		engine.Memory = memClient
+		engine.MemoryConfig = cfg.Memory
+	}
 	stopSpotter := os.Getenv("QUASAR_LOCAL_STOP_SPOTTER")
 	engine.LocalDialogueStop = stopSpotter != ""
 	// Recovery is a direct command path, independent of assistant tool settings
@@ -301,7 +308,7 @@ func main() {
 			musicPlayback = assistant.NewMusicPlayback(musicQueue)
 			engine.Playback = musicPlayback
 		}
-		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, WebReader: reader, Playback: musicPlayback, TTSMarkup: cfg.LLMTTSMarkup}
+		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, WebReader: reader, Playback: musicPlayback, Memory: memClient, MemoryDefaultUser: cfg.Memory.EffectiveDefaultUserID(), TTSMarkup: cfg.LLMTTSMarkup}
 		if airPlay != nil {
 			tools.AirPlay = airPlay
 		}

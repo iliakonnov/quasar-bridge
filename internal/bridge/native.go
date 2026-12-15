@@ -30,6 +30,7 @@ import (
 
 	"github.com/skrashevich/quasar-bridge/internal/dialogue"
 	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
 	"github.com/skrashevich/quasar-bridge/internal/reply"
 	"github.com/skrashevich/quasar-bridge/internal/sound"
 	"github.com/skrashevich/quasar-bridge/internal/voice"
@@ -131,6 +132,7 @@ type Native struct {
 	YandexEmotion    string
 	YandexSpeed      float64
 	voiceStreams     atomic.Uint32
+	persons          personStore
 }
 
 func NewNative(ctx context.Context, up, down Sender, resolver Resolver) *Native {
@@ -163,6 +165,14 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 		return n.up(ctx, k, data)
 	}
 	e := f.Client.GetEvent()
+	if matched := e.GetMatchedUser(); matched != nil {
+		if personID := extractPersonID(matched); personID != "" {
+			voiceMsgID := matched.GetVoiceInputMessageId()
+			reqID := matched.GetHeader().GetRequestId()
+			n.persons.record(personID, voiceMsgID, reqID)
+			slog.Info("native_matched_user", "request", requestTag(cmp.Or(voiceMsgID, reqID)), "person_tag", requestTag(personID))
+		}
+	}
 	if stat := e.GetRequestStat(); stat != nil {
 		kind := "none"
 		raw := strings.ToLower(stat.GetError())
@@ -214,6 +224,13 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 			pctx = context.WithValue(pctx, wakewordTagKey{}, tag)
 		}
 		pctx = reply.WithPolicy(pctx)
+		reqID := req.GetHeader().GetRequestId()
+		if personID := extractPersonID(req); personID != "" {
+			n.persons.record(personID, id, reqID)
+		}
+		pctx = memory.WithUserLookup(pctx, func() string {
+			return n.persons.lookup(id, reqID)
+		})
 		playerState := nativePlaybackState(req)
 		pctx = sound.WithPlaybackState(pctx, playerState)
 		slog.Info("native_player_state", "request", requestTag(id), "present", playerState.Present, "player_state", playerState.PlayerState, "offset_known", playerState.OffsetKnown, "offset_ms", playerState.OffsetMS, "has_stream", playerState.StreamID != "", "stream_tag", requestTag(playerState.StreamID))

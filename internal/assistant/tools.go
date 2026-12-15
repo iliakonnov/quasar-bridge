@@ -12,6 +12,7 @@ import (
 	"github.com/skrashevich/quasar-bridge/internal/dialogue"
 	"github.com/skrashevich/quasar-bridge/internal/journal"
 	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
 	"github.com/skrashevich/quasar-bridge/internal/update"
 	"github.com/skrashevich/quasar-bridge/internal/webaddress"
 )
@@ -28,9 +29,11 @@ type Tools struct {
 	WebReader     *WebReader
 	Playback      *MusicPlayback
 	AirPlay       AirPlayController
-	Configuration BridgeConfiguration
-	TTSMarkup     bool
-	Now           func() time.Time
+	Configuration     BridgeConfiguration
+	Memory            *memory.Client
+	MemoryDefaultUser string
+	TTSMarkup         bool
+	Now               func() time.Time
 }
 
 func definition(name, description string, properties map[string]any, required []string) llm.Tool {
@@ -75,6 +78,13 @@ func (t *Tools) Definitions() []llm.Tool {
 			tools = append(tools, musicDefinition())
 		}
 	}
+	if t.Memory != nil {
+		tools = append(tools,
+			definition("remember_memory", "Сохранить факт или предпочтение в долговременную память текущего собеседника.", map[string]any{"fact": map[string]string{"type": "string"}}, []string{"fact"}),
+			definition("search_memory", "Найти сохранённые факты в долговременной памяти текущего собеседника. Возвращает список записей с полями id и memory.", map[string]any{"query": map[string]string{"type": "string"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20}}, []string{"query"}),
+			definition("forget_memory", "Удалить запись из долговременной памяти по её memory_id (полученному из search_memory или контекста памяти).", map[string]any{"memory_id": map[string]string{"type": "string"}}, []string{"memory_id"}),
+		)
+	}
 	return tools
 }
 func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
@@ -87,6 +97,51 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 	switch {
 	case name == "search_tts_catalog" && t.TTSMarkup:
 		return searchTTSCatalog(args)
+	case name == "remember_memory" && t.Memory != nil:
+		var p struct {
+			Fact string `json:"fact"`
+		}
+		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil || strings.TrimSpace(p.Fact) == "" {
+			return nil, errors.New("remember_memory requires a non-empty fact")
+		}
+		uid := memory.UserID(ctx, t.MemoryDefaultUser)
+		saveCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if err := t.Memory.Add(saveCtx, uid, []memory.Message{{Role: "user", Content: strings.TrimSpace(p.Fact)}}); err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": "saved"}, nil
+	case name == "search_memory" && t.Memory != nil:
+		var p struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil || strings.TrimSpace(p.Query) == "" {
+			return nil, errors.New("search_memory requires a non-empty query")
+		}
+		if p.Limit <= 0 {
+			p.Limit = 5
+		}
+		if p.Limit > 20 {
+			p.Limit = 20
+		}
+		uid := memory.UserID(ctx, t.MemoryDefaultUser)
+		items, err := t.Memory.Search(ctx, uid, p.Query, p.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"results": items}, nil
+	case name == "forget_memory" && t.Memory != nil:
+		var p struct {
+			MemoryID string `json:"memory_id"`
+		}
+		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil || strings.TrimSpace(p.MemoryID) == "" {
+			return nil, errors.New("forget_memory requires a memory_id")
+		}
+		if err := t.Memory.Delete(ctx, p.MemoryID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": "deleted"}, nil
 	case (name == "get_quasar_bridge_routing" || name == "set_quasar_bridge_routing_rule" || name == "control_quasar_bridge_routing_rule" || name == "test_quasar_bridge_routing" || name == "configure_quasar_bridge_routing") && t.Config.Configuration && t.Configuration != nil:
 		return t.callRouting(ctx, name, args)
 	case (name == "get_quasar_bridge_config" || name == "set_quasar_bridge_config" || name == "apply_quasar_bridge_config") && t.Config.Configuration && t.Configuration != nil:

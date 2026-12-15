@@ -17,6 +17,7 @@ import (
 	"github.com/skrashevich/quasar-bridge/internal/dialogue"
 	"github.com/skrashevich/quasar-bridge/internal/journal"
 	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
 	"github.com/skrashevich/quasar-bridge/internal/voice"
 )
 
@@ -72,6 +73,7 @@ type config struct {
 	StreamLLMSpeech    bool                 `json:"stream_llm_speech"`
 	Routing            bridge.RoutingConfig `json:"routing"`
 	TTS                voice.Config         `json:"tts"`
+	Memory             memory.Config        `json:"memory"`
 }
 
 func readConfig(path string) (config, error) {
@@ -89,7 +91,7 @@ func readConfigForCommand(path string, modelOptional bool) (config, error) {
 }
 
 func parseConfig(raw []byte, modelOptional bool) (config, error) {
-	cfg := config{Diagnostics: diagnosticsConfig{Port: 2704}, DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true, LLMStripPrefixes: bridge.DefaultStripPrefixes(), LLMTTSMarkup: true, TTS: voice.DefaultConfig()}
+	cfg := config{Diagnostics: diagnosticsConfig{Port: 2704}, DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true, LLMStripPrefixes: bridge.DefaultStripPrefixes(), LLMTTSMarkup: true, TTS: voice.DefaultConfig(), Memory: memory.DefaultConfig()}
 	if json.Unmarshal(raw, &cfg, json.RejectUnknownMembers(true)) != nil {
 		return cfg, errors.New("invalid configuration JSON")
 	}
@@ -101,10 +103,14 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		"QUASAR_LLM_MODEL":         &cfg.LLMModel, "QUASAR_HOME_WARM_AREA": &cfg.HomeWarmArea,
 		"QUASAR_LLM_API": &cfg.LLMAPI, "QUASAR_LLM_REASONING_EFFORT": &cfg.LLMReasoningEffort,
 		"QUASAR_LLM_CHATGPT_AUTH_FILE": &cfg.LLMChatGPTAuthFile,
+		"QUASAR_MEM0_BASE_URL":         &cfg.Memory.BaseURL,
 	} {
 		if value, ok := os.LookupEnv(name); ok {
 			*target = value
 		}
+	}
+	if value, ok := os.LookupEnv("QUASAR_MEM0_ENABLED"); ok {
+		cfg.Memory.Enabled = value == "1" || strings.EqualFold(value, "true")
 	}
 	if value, ok := os.LookupEnv("QUASAR_LLM_CHAT_PARAMETERS"); ok {
 		// Replace the complete map: {} also clears parameters from config.json.
@@ -230,6 +236,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		return cfg, errors.New("diagnostics.port must be in 1..65535")
 	}
 	if err := cfg.TTS.Validate(); err != nil {
+		return cfg, err
+	}
+	if err := cfg.Memory.Validate(); err != nil {
 		return cfg, err
 	}
 	if err := cfg.DialogueContext.Validate(); err != nil {

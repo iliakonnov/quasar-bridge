@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"github.com/skrashevich/quasar-bridge/internal/configvoice"
 	"github.com/skrashevich/quasar-bridge/internal/dialogue"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
 	"github.com/skrashevich/quasar-bridge/internal/playback"
 	"github.com/skrashevich/quasar-bridge/internal/reply"
 	"github.com/skrashevich/quasar-bridge/internal/sound"
@@ -48,6 +50,8 @@ type Engine struct {
 	Music             MusicStarter
 	Dialogue          *dialogue.Store
 	TTSMarkup         bool
+	Memory            *memory.Client
+	MemoryConfig      memory.Config
 	// StripPrefixes are model addresses removed only from outbound requests.
 	// An empty list disables stripping.
 	StripPrefixes []string
@@ -247,7 +251,20 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 		return r, context.Canceled
 	}
 	system := e.effectiveSystemPrompt()
-	messages := []llm.Message{{Role: "system", Content: system + e.ttsInstructions()}}
+	memoryUserID := ""
+	memoryPrompt := ""
+	if e.Memory != nil {
+		memoryUserID = memory.UserID(ctx, e.MemoryConfig.EffectiveDefaultUserID())
+		if e.MemoryConfig.AutoRecallEnabled() {
+			items, memErr := e.Memory.Search(ctx, memoryUserID, text, e.MemoryConfig.SearchLimit)
+			if memErr != nil {
+				slog.Warn("memory_recall_failed", "error", memErr)
+			} else {
+				memoryPrompt = memory.FormatForPrompt(items)
+			}
+		}
+	}
+	messages := []llm.Message{{Role: "system", Content: system + e.ttsInstructions() + memoryPrompt}}
 	messages = append(messages, snapshot.Messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	messages = e.modelMessages(messages)
@@ -271,6 +288,21 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 	r.setModelAnswer(answer, e.TTSMarkup)
 	if !e.dialogue().Commit(ctx, ticket, text, r.Answer, private) {
 		return Resolution{Route: r.Route}, context.Canceled
+	}
+	if e.Memory != nil && e.MemoryConfig.AutoSaveEnabled() && !private && strings.TrimSpace(r.Answer) != "" {
+		memClient := e.Memory
+		uid := memoryUserID
+		userText, assistantText := text, r.Answer
+		go func() {
+			saveCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := memClient.Add(saveCtx, uid, []memory.Message{
+				{Role: "user", Content: userText},
+				{Role: "assistant", Content: assistantText},
+			}); err != nil {
+				slog.Warn("memory_save_failed", "error", err)
+			}
+		}()
 	}
 	return r, nil
 }

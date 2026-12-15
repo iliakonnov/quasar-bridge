@@ -1,0 +1,141 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json/v2"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	enrollment "github.com/skrashevich/quasar-go-genproto/proto/alice/megamind/protos/guest/enrollment_headers"
+	request "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
+	header "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
+	client "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
+
+	"github.com/skrashevich/quasar-bridge/internal/llm"
+	"github.com/skrashevich/quasar-bridge/internal/memory"
+	"github.com/skrashevich/quasar-bridge/internal/wire"
+)
+
+type personTestCompleter func(context.Context, []llm.Message, bool) (string, error)
+
+func (f personTestCompleter) Complete(ctx context.Context, m []llm.Message, s bool) (string, error) {
+	return f(ctx, m, s)
+}
+
+func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
+	const wantPerson = "PersId-9f410c41-7c3ee43-abfa7d5c-ead3eea4#OriginDeviceId-LG0000000000001357510000fe19bce9"
+
+	var mu sync.Mutex
+	var searchUser, savedUser string
+	saved := make(chan struct{}, 1)
+
+	memSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.UnmarshalRead(r.Body, &body)
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/search":
+			searchUser, _ = body["user_id"].(string)
+			_, _ = w.Write([]byte(`{"results":[{"id":"mem-1","memory":"Предпочитает зелёный чай"}]}`))
+		case "/memories":
+			savedUser, _ = body["user_id"].(string)
+			_, _ = w.Write([]byte(`{"results":[]}`))
+			select {
+			case saved <- struct{}{}:
+			default:
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer memSrv.Close()
+
+	memCfg := memory.DefaultConfig()
+	memCfg.Enabled = true
+	memCfg.BaseURL = memSrv.URL
+	memClient := memory.New(memCfg, "")
+
+	var gotSystemPrompt string
+	engine := &Engine{
+		LLM: personTestCompleter(func(_ context.Context, messages []llm.Message, _ bool) (string, error) {
+			if len(messages) > 0 {
+				gotSystemPrompt = messages[0].Content
+			}
+			return "Завари зелёный чай.", nil
+		}),
+		Memory:       memClient,
+		MemoryConfig: memCfg,
+	}
+
+	n := NewNative(t.Context(),
+		func(context.Context, websocket.MessageType, []byte) error { return nil },
+		func(context.Context, websocket.MessageType, []byte) error { return nil },
+		engine,
+	)
+	defer n.Close()
+
+	matchedFrame := wire.Frame{
+		Prefix: []byte("AAPI"),
+		Client: &client.TClientMessage{
+			Message: &client.TClientMessage_Event{
+				Event: &client.TClientMessage_TEvent{
+					Header: &header.TEventHeader{MessageId: "matched-ev-1"},
+					Event: &client.TClientMessage_TEvent_MatchedUser{
+						MatchedUser: &request.TAliceRequestProto{
+							Header:              &request.TAliceRequestProto_THeader{RequestId: new("req-1")},
+							VoiceInputMessageId: new("voice-msg-1"),
+							EnrollmentHeaders: &enrollment.TEnrollmentHeaders{
+								Headers: []*enrollment.TEnrollmentHeader{
+									{},
+									{PersonId: wantPerson},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	raw, err := matchedFrame.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Client(t.Context(), websocket.MessageBinary, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := memory.WithUserLookup(t.Context(), func() string {
+		return n.persons.lookup("voice-msg-1", "req-1")
+	})
+	res, err := engine.Fallback(ctx, "Что мне выпить?")
+	if err != nil {
+		t.Fatalf("fallback failed: %v", err)
+	}
+	if res.Answer != "Завари зелёный чай." {
+		t.Fatalf("unexpected answer: %q", res.Answer)
+	}
+	if !strings.Contains(gotSystemPrompt, "Предпочитает зелёный чай") {
+		t.Fatalf("recalled memory missing from system prompt: %q", gotSystemPrompt)
+	}
+
+	select {
+	case <-saved:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for async memory save")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if searchUser != wantPerson {
+		t.Fatalf("search user_id=%q, want %q", searchUser, wantPerson)
+	}
+	if savedUser != wantPerson {
+		t.Fatalf("saved user_id=%q, want %q", savedUser, wantPerson)
+	}
+}
