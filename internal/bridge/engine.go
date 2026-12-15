@@ -53,6 +53,30 @@ type Engine struct {
 	StripPrefixes []string
 	dialogueOnce  sync.Once
 	routing       atomic.Pointer[RoutingPolicy]
+	systemPrompt  atomic.Pointer[string]
+}
+
+// SetSystemPrompt updates the main LLM system prompt atomically for subsequent turns.
+func (e *Engine) SetSystemPrompt(prompt string) {
+	e.systemPrompt.Store(&prompt)
+}
+
+// SetAssistantSystemPrompt updates the assistant tool prompt when supported.
+func (e *Engine) SetAssistantSystemPrompt(prompt string) {
+	if updater, ok := e.Assistant.(interface{ SetSystemPrompt(string) }); ok {
+		updater.SetSystemPrompt(prompt)
+	}
+}
+
+func (e *Engine) effectiveSystemPrompt() string {
+	system := e.SystemPrompt
+	if p := e.systemPrompt.Load(); p != nil {
+		system = *p
+	}
+	if strings.TrimSpace(system) == "" {
+		return defaultSystemPrompt
+	}
+	return system
 }
 
 func (e *Engine) dialogue() *dialogue.Store {
@@ -222,10 +246,7 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 	if !e.dialogue().Current(ctx, ticket) {
 		return r, context.Canceled
 	}
-	system := e.SystemPrompt
-	if strings.TrimSpace(system) == "" {
-		system = defaultSystemPrompt
-	}
+	system := e.effectiveSystemPrompt()
 	messages := []llm.Message{{Role: "system", Content: system + e.ttsInstructions()}}
 	messages = append(messages, snapshot.Messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})

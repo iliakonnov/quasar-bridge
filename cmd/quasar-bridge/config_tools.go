@@ -34,6 +34,7 @@ var voiceSettings = []voiceSetting{
 	{"mode", "Режим Bridge: observe передаёт запросы Яндексу; hybrid включает локальные маршруты и LLM и требует настроенные llm_base_url и llm_model. Смена режима требует перезапуска.", "QUASAR_MODE", true},
 	{"diagnostics.network_access", "Логическое: разрешить доступ к веб-панели диагностики по сети. По умолчанию false: доступ только через localhost. Применяется reload без перезапуска.", "", false},
 	{"llm_model", "Модель LLM; непустая строка в hybrid. Наличие модели на сервере отдельно не проверяется.", "QUASAR_LLM_MODEL", true},
+	{"llm_system_prompt", "Системный промпт основной модели; пустая строка использует встроенный промпт. Применяется reload без перезапуска.", "QUASAR_LLM_SYSTEM_PROMPT", false},
 	{"llm_api", "API: chat_completions, responses или chatgpt. Зависимые параметры меняй одним вызовом.", "QUASAR_LLM_API", true},
 	{"llm_reasoning_effort", "Усилие рассуждения: пустая строка, none, minimal, low, medium, high, xhigh, max; только responses/chatgpt.", "QUASAR_LLM_REASONING_EFFORT", true},
 	{"llm_max_output_tokens", "Лимит выходных токенов: положительное целое число.", "", true},
@@ -41,6 +42,12 @@ var voiceSettings = []voiceSetting{
 	{"llm_chat_parameters", "Объект параметров chat_completions: temperature, max_tokens, max_completion_tokens, response_format, chat_template_kwargs, reasoning_effort. {} очищает.", "QUASAR_LLM_CHAT_PARAMETERS", true},
 	{"llm_strip_prefixes", "Массив обращений к модели, удаляемых перед отправкой запроса. [] отключает; маршруты настраиваются отдельно.", "", true},
 	{"llm_tts_markup", "Логическое: разрешать модели использовать TTS-разметку. При false её ответы озвучиваются обычным голосом.", "", true},
+	{"stream_llm_speech", "Логическое: потоковая озвучка ответа модели по фразам во время генерации (работает при llm_tts_markup=false).", "", true},
+	{"tts.enabled", "Логическое: включить настройки голоса TTS (блок tts).", "", true},
+	{"tts.yandex_voice", "Голос синтеза Яндекса (например, zahar, oksana, ermil, jane, omazh); пустая строка — голос Алисы по умолчанию.", "", true},
+	{"tts.yandex_emotion", "Эмоция голоса Яндекса (good, evil, neutral); пустая строка — по умолчанию.", "", true},
+	{"tts.yandex_speed", "Скорость речи Яндекса: число 0.1..3, 0 — по умолчанию.", "", true},
+	{"tts.revoice_yandex", "Логическое: переозвучивать обычные текстовые ответы Алисы выбранным голосом.", "", true},
 	{"home_warm_area", "Название области Home Assistant для прогрева кэша; строка, пустая отключает прогрев.", "QUASAR_HOME_WARM_AREA", true},
 	{"listen_after_reply", "Логическое: слушать следующий вопрос после локального ответа.", "", true},
 	{"dialogue_context.enabled", "Логическое: хранить контекст последовательных вопросов.", "", true},
@@ -63,6 +70,7 @@ var voiceSettings = []voiceSetting{
 	{"routing.refusal.enabled", "Логическое: передавать запрос LLM после отказа Алисы.", "", false},
 	{"routing.refusal.prefixes", "Массив префиксов отказа; при включённом детекторе непустой.", "", false},
 	{"routing.refusal.contains_any", "Массив фраз отказа; при включённом детекторе непустой.", "", false},
+	{"assistant_tools.system_prompt", "Дополнительный системный промпт инструментов модели; пустая строка использует встроенный промпт. Применяется reload без перезапуска.", "", false},
 	{"assistant_tools.web", "Логическое: чтение веб-страниц.", "", true},
 	{"assistant_tools.history", "Логическое: поиск в журнале диалогов.", "", true},
 	{"assistant_tools.time", "Логическое: инструмент текущего времени.", "", true},
@@ -104,6 +112,8 @@ func requiresRestart(active, next config) bool {
 	active.Routing, next.Routing = bridge.RoutingConfig{}, bridge.RoutingConfig{}
 	active.ConversationLog, next.ConversationLog = journal.Config{}, journal.Config{}
 	active.Diagnostics.NetworkAccess, next.Diagnostics.NetworkAccess = false, false
+	active.LLMSystemPrompt, next.LLMSystemPrompt = "", ""
+	active.AssistantTools.SystemPrompt, next.AssistantTools.SystemPrompt = "", ""
 	return !reflect.DeepEqual(active, next)
 }
 

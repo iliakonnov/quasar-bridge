@@ -180,7 +180,8 @@ func exchange(ctx context.Context, base, fixtures string, input turn) error {
 					return fmt.Errorf("synthesis records=%d want=%d", len(records), after.TTS)
 				}
 				record := records[before.TTS]
-				if record.Text != wantSpeech || record.RequestID == "" || record.RequestID == id || !input.text && record.SourceID != id {
+				gotSpeech := strings.TrimPrefix(record.Text, "sil <[150]> ")
+				if gotSpeech != wantSpeech || record.RequestID == "" || record.RequestID == id || !input.text && record.SourceID != id {
 					return fmt.Errorf("synthesis=%+v want text=%q source=%q", record, wantSpeech, id)
 				}
 			}

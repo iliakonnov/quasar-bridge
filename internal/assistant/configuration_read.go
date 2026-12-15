@@ -11,8 +11,13 @@ import (
 // CompleteConfiguration permits a factual retry to inspect local settings while
 // keeping mutations, network tools, MCP discovery and hosted tools unavailable.
 func (a *Agent) CompleteConfiguration(ctx context.Context, messages []llm.Message) (string, error) {
-	local := *a
-	local.Tools = &configurationReadTools{base: a.Tools}
+	local := Agent{
+		SystemPrompt: a.effectiveSystemPrompt(),
+		Client:       a.Client,
+		Tools:        &configurationReadTools{base: a.Tools},
+		MaxRounds:    a.MaxRounds,
+		MaxCalls:     a.MaxCalls,
+	}
 	return local.Complete(llm.WithoutHostedTools(ctx), messages, false)
 }
 

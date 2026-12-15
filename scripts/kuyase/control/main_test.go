@@ -104,7 +104,7 @@ func newCoreHarness(t *testing.T, fault string) coreHarness {
 			return func(ctx context.Context, kind websocket.MessageType, data []byte) error {
 				frame := wire.Decode(data, direction)
 				changed := false
-				if speech := frame.Client.GetEvent().GetTtsGenerate(); fault == "synthesis" && speech != nil && speech.GetText() == llmURLsSpeech {
+				if speech := frame.Client.GetEvent().GetTtsGenerate(); fault == "synthesis" && speech != nil && strings.TrimPrefix(speech.GetText(), "sil <[150]> ") == llmURLsSpeech {
 					speech.Text = new(llmURLsAnswer)
 					changed = true
 				}

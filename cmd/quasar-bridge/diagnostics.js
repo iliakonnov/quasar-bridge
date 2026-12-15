@@ -16,12 +16,13 @@ function saveQueryDialog(id) {
 const logState = { cursor: 0, run: "", rows: [], paused: false, busy: false };
 const settingLabels = {
   mode: "Режим Bridge", listen: "Адрес HTTP-сервера", upstream: "Сервер Алисы", allowed_ips: "Разрешённые адреса",
-  llm_base_url: "Адрес сервера модели", llm_model: "Модель", llm_api: "Формат API", llm_reasoning_effort: "Усилие рассуждения", llm_max_output_tokens: "Максимум токенов ответа", llm_hosted_tools: "Серверные инструменты", llm_chat_parameters: "Параметры генерации", llm_strip_prefixes: "Обращения к модели", llm_tts_markup: "Голоса и звуковые эффекты", home_warm_area: "Область Home Assistant", listen_after_reply: "Слушать после ответа",
+  llm_base_url: "Адрес сервера модели", llm_model: "Модель", llm_system_prompt: "Системный промпт", llm_api: "Формат API", llm_reasoning_effort: "Усилие рассуждения", llm_max_output_tokens: "Максимум токенов ответа", llm_hosted_tools: "Серверные инструменты", llm_chat_parameters: "Параметры генерации", llm_strip_prefixes: "Обращения к модели", llm_tts_markup: "Голоса и звуковые эффекты", stream_llm_speech: "Потоковая озвучка ответа", home_warm_area: "Область Home Assistant", listen_after_reply: "Слушать после ответа",
+  "tts.enabled": "Настройки голоса (TTS)", "tts.yandex_voice": "Голос Яндекса", "tts.yandex_emotion": "Эмоция голоса", "tts.yandex_speed": "Скорость речи", "tts.revoice_yandex": "Переозвучивать ответы Алисы",
   "dialogue_context.enabled": "Контекст диалога", "dialogue_context.ttl_seconds": "Время жизни контекста, с", "dialogue_context.max_turns": "Пар вопрос / ответ", "dialogue_context.max_chars": "Максимум символов контекста",
   "local_progress.enabled": "Звук ожидания ответа", "local_progress.after_ms": "Задержка первого звука, мс", "local_progress.interval_ms": "Интервал повторения, мс",
   "conversation_log.enabled": "Запись диалогов", "conversation_log.max_size_mb": "Размер журнала, МиБ", "conversation_log.max_backups": "Число архивов", "conversation_log.max_text_chars": "Символов в записи",
   "routing.default_route": "Маршрут по умолчанию", "routing.rules": "Правила маршрутизации", "routing.classifier.enabled": "Классификация моделью", "routing.classifier.prompt": "Инструкция классификатора", "routing.classifier.timeout_ms": "Тайм-аут классификации, мс", "routing.classifier.on_error": "Маршрут при ошибке", "routing.refusal.enabled": "Передавать модели после отказа Алисы", "routing.refusal.prefixes": "Начала фраз отказа", "routing.refusal.contains_any": "Фразы отказа",
-  "assistant_tools.enabled": "Инструменты модели", "assistant_tools.web": "Чтение веб-страниц", "assistant_tools.history": "Поиск в истории", "assistant_tools.time": "Текущее время", "assistant_tools.updates": "Обновления Bridge", "assistant_tools.play_sound": "Воспроизведение звука", "assistant_tools.configuration": "Управление настройками голосом", "assistant_tools.timezone": "Часовой пояс", "assistant_tools.max_rounds": "Раундов инструментов", "assistant_tools.max_calls": "Вызовов за раунд", "assistant_tools.web_timeout_ms": "Тайм-аут веб-запроса, мс", "assistant_tools.web_max_bytes": "Размер веб-ответа, байт", "assistant_tools.web_max_chars": "Символов текста страницы", "assistant_tools.history_max_scan_mb": "Объём поиска в истории, МиБ", "assistant_tools.mcp_servers": "MCP-серверы",
+  "assistant_tools.enabled": "Инструменты модели", "assistant_tools.system_prompt": "Системный промпт инструментов", "assistant_tools.web": "Чтение веб-страниц", "assistant_tools.history": "Поиск в истории", "assistant_tools.time": "Текущее время", "assistant_tools.updates": "Обновления Bridge", "assistant_tools.play_sound": "Воспроизведение звука", "assistant_tools.configuration": "Управление настройками голосом", "assistant_tools.timezone": "Часовой пояс", "assistant_tools.max_rounds": "Раундов инструментов", "assistant_tools.max_calls": "Вызовов за раунд", "assistant_tools.web_timeout_ms": "Тайм-аут веб-запроса, мс", "assistant_tools.web_max_bytes": "Размер веб-ответа, байт", "assistant_tools.web_max_chars": "Символов текста страницы", "assistant_tools.history_max_scan_mb": "Объём поиска в истории, МиБ", "assistant_tools.mcp_servers": "MCP-серверы",
   "airplay.disabled": "Полностью отключить AirPlay", "airplay.name": "Имя приёмника", "airplay.interface": "Сетевой интерфейс", "airplay.listen_address": "Адрес приёмника", "airplay.device": "Аудиоустройство ALSA", "airplay.output_delay_ms": "Задержка аудио, мс", "airplay.initial_volume_db": "Начальная громкость, дБ",
   "diagnostics.network_access": "Открыть панель в локальной сети"
 };
@@ -160,7 +161,8 @@ async function loadStatus(reportError = false) {
 }
 function settingGroup(path) {
   if (path.startsWith("diagnostics.") || ["mode", "listen", "upstream", "allowed_ips"].includes(path)) return "Bridge и доступ к панели";
-  if (path.startsWith("llm_")) return "Модель и ответы";
+  if (path.startsWith("llm_") || path === "stream_llm_speech") return "Модель и ответы";
+  if (path.startsWith("tts.")) return "Голос и синтез (TTS)";
   if (path.startsWith("routing.")) return "Маршрутизация";
   if (path.startsWith("dialogue_context.") || path.startsWith("local_progress.") || path === "listen_after_reply") return "Диалог и ожидание";
   if (path.startsWith("assistant_tools.")) return "Инструменты модели";
@@ -250,12 +252,13 @@ function settingRow(setting, index) {
     const switchLabel = element("label", "switch-label"); switchLabel.htmlFor = "setting-" + index;
     const caption = element("span", "", control.checked ? "Включено" : "Выключено");
     switchLabel.append(control, caption); editor.append(switchLabel);
-  } else if (kind === "json" || path.endsWith(".prompt") || raw.length > 160) {
-    control = element("textarea", path === "routing.rules" || path.endsWith(".prompt") ? "large-editor" : "");
-    control.value = raw; control.rows = path === "routing.rules" ? 10 : 4; control.spellcheck = false;
+  } else if (kind === "json" || path.endsWith(".prompt") || path.endsWith("_prompt") || raw.length > 160) {
+    const isPrompt = path.endsWith(".prompt") || path.endsWith("_prompt");
+    control = element("textarea", path === "routing.rules" || isPrompt ? "large-editor" : "");
+    control.value = raw; control.rows = path === "routing.rules" ? 10 : isPrompt ? 6 : 4; control.spellcheck = false;
   } else {
     control = element("input"); control.type = kind === "number" ? "number" : "text"; control.value = raw;
-    if (kind === "number") { control.step = path === "airplay.initial_volume_db" ? "any" : "1"; control.placeholder = "По умолчанию"; }
+    if (kind === "number") { control.step = path === "airplay.initial_volume_db" || path === "tts.yandex_speed" ? "any" : "1"; control.placeholder = "По умолчанию"; }
   }
   control.id = "setting-" + index;
   control.disabled = setting.writable === false || state.configBusy;

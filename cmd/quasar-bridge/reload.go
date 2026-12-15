@@ -23,6 +23,8 @@ func applyReload(next, initial config, engine *bridge.Engine, logs ...*journal.W
 	a.Routing = bridge.RoutingConfig{}
 	b.Routing = bridge.RoutingConfig{}
 	a.Diagnostics.NetworkAccess, b.Diagnostics.NetworkAccess = false, false
+	a.LLMSystemPrompt, b.LLMSystemPrompt = "", ""
+	a.AssistantTools.SystemPrompt, b.AssistantTools.SystemPrompt = "", ""
 	if len(logs) > 0 {
 		a.ConversationLog = journal.Config{}
 		b.ConversationLog = journal.Config{}
@@ -35,5 +37,10 @@ func applyReload(next, initial config, engine *bridge.Engine, logs ...*journal.W
 			return err
 		}
 	}
-	return engine.SetRouting(next.Routing)
+	if err := engine.SetRouting(next.Routing); err != nil {
+		return err
+	}
+	engine.SetSystemPrompt(next.LLMSystemPrompt)
+	engine.SetAssistantSystemPrompt(next.AssistantTools.SystemPrompt)
+	return nil
 }

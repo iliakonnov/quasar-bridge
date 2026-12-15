@@ -109,7 +109,7 @@ func TestReadConfigSystemPromptEnvironmentOverride(t *testing.T) {
 	}
 }
 
-func TestReloadPromptsRequiresRestart(t *testing.T) {
+func TestReloadPromptsLiveReload(t *testing.T) {
 	for _, body := range []string{`{"llm_system_prompt":"custom"}`, `{"assistant_tools":{"system_prompt":"custom"}}`} {
 		path := configFile(t, `{}`)
 		initial, err := readConfig(path)
@@ -119,8 +119,8 @@ func TestReloadPromptsRequiresRestart(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := reloadRouting(path, initial, new(bridge.Engine)); err == nil || !strings.Contains(err.Error(), "restart required") {
-			t.Fatalf("changed prompt did not require restart: %v", err)
+		if err := reloadRouting(path, initial, new(bridge.Engine)); err != nil {
+			t.Fatalf("changed prompt failed live reload: %v", err)
 		}
 	}
 }
