@@ -29,6 +29,7 @@ import (
 	"github.com/skrashevich/quasar-bridge/internal/journal"
 	"github.com/skrashevich/quasar-bridge/internal/llm"
 	"github.com/skrashevich/quasar-bridge/internal/update"
+	"github.com/skrashevich/quasar-bridge/internal/voice"
 	"github.com/skrashevich/quasar-bridge/internal/wire"
 	"github.com/skrashevich/quasar-bridge/internal/yandex"
 )
@@ -326,6 +327,13 @@ func main() {
 				writeLLMProviderError(os.Stderr, err)
 				os.Exit(1)
 			}
+			if cfg.TTS.Enabled && cfg.TTS.BaseURL != "" {
+				if err := bridge.CheckSpeech(ctx, voice.New(cfg.TTS, os.Getenv("QUASAR_TTS_API_KEY")), "Проверка голоса."); err != nil {
+					slog.Error("voice check failed", "error", err)
+					os.Exit(1)
+				}
+				fmt.Println("Voice: ok")
+			}
 			if hc == nil {
 				fmt.Println("LLM: ok; Home Assistant: disabled")
 				return
@@ -381,6 +389,15 @@ func main() {
 			n.GateText = false
 			n.ShouldListen = cfg.ListenAfterReply
 			n.StopSpotter = stopSpotter
+			if cfg.TTS.Enabled {
+				if cfg.TTS.BaseURL != "" {
+					n.Voice = voice.New(cfg.TTS, os.Getenv("QUASAR_TTS_API_KEY"))
+				}
+				n.RevoiceYandex = cfg.TTS.RevoiceYandex
+				n.YandexVoice = cfg.TTS.YandexVoice
+				n.YandexEmotion = cfg.TTS.YandexEmotion
+				n.YandexSpeed = cfg.TTS.YandexSpeed
+			}
 			if cfg.LocalProgress.Enabled {
 				n.ProgressAfter = time.Duration(cfg.LocalProgress.AfterMS) * time.Millisecond
 				n.ProgressInterval = time.Duration(cfg.LocalProgress.IntervalMS) * time.Millisecond
