@@ -177,7 +177,7 @@ func TestMilestoneMusicPlaybackWithWakewordPromptsWhisper(t *testing.T) {
 			if !answer.GetVoiceResponse().GetHasVoiceResponse() || answer.GetVoiceResponse().GetOutputSpeech().GetText() != "Спокойное море." || len(answer.GetResponse().GetDirectives()) != 0 {
 				t.Fatal("ordinary reply lost its plain speech or inherited media")
 			}
-			want := "Спокойное море."
+			want := "sil <[150]> Спокойное море."
 			if turn.id == "whisper-before-media" {
 				want = `<speaker is_whisper="true">` + want
 			}
@@ -200,7 +200,7 @@ func TestMilestoneMusicPlaybackWithWakewordPromptsWhisper(t *testing.T) {
 			synthesis = append(synthesis, frame.Client.GetEvent().GetTtsGenerate().GetText())
 		}
 	}
-	if !slices.Equal(synthesis, []string{`<speaker is_whisper="true">Спокойное море.`, "Спокойное море."}) {
+	if !slices.Equal(synthesis, []string{`<speaker is_whisper="true">sil <[150]> Спокойное море.`, "sil <[150]> Спокойное море."}) {
 		t.Fatalf("music synthesized speech or whisper leaked into next request: %q", synthesis)
 	}
 	plays := 0

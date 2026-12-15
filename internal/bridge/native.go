@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/skrashevich/quasar-bridge/internal/dialogue"
+	"github.com/skrashevich/quasar-bridge/internal/llm"
 	"github.com/skrashevich/quasar-bridge/internal/reply"
 	"github.com/skrashevich/quasar-bridge/internal/sound"
 	"github.com/skrashevich/quasar-bridge/internal/voice"
@@ -87,9 +88,11 @@ type nativeRequest struct {
 	audioStarted                    bool
 	audioStream                     uint32
 	audioWaiting                    bool
+	audioWaitActive                 bool
 	audioWriteDone                  chan struct{}
 	waitMusic                       waitMusicPlayback
 	progressAudioDone               chan struct{}
+	segmentAudioDone                chan error
 	soundRequest                    *sound.Request
 	soundDirective                  *soundDirective
 	soundSealed                     bool
@@ -121,6 +124,7 @@ type Native struct {
 	ProgressAfter    time.Duration
 	ProgressInterval time.Duration
 	WaitMusic        *WaitMusic
+	StreamLLMSpeech  bool
 	Voice            Speech
 	RevoiceYandex    bool
 	YandexVoice      string
@@ -421,6 +425,10 @@ func (n *Native) server(ctx context.Context, k websocket.MessageType, data []byt
 			var audioEnd []byte
 			if (p.streaming || p.markedTTS) && sc.GetClose() != nil {
 				if err := p.audio.endSource(); err != nil {
+					if p.segmentAudioDone != nil {
+						p.segmentAudioDone <- err
+						p.segmentAudioDone = nil
+					}
 					p.cancel()
 					n.abortListenLocked(p)
 					n.mu.Unlock()
@@ -446,6 +454,37 @@ func (n *Native) server(ctx context.Context, k websocket.MessageType, data []byt
 					if ready != nil {
 						close(ready)
 					}
+					return nil
+				}
+				if p.audioIsProgress && sc.GetClose().GetReason() != 0 {
+					p.cancel()
+					n.abortListenLocked(p)
+					n.mu.Unlock()
+					return errors.New("initial speech synthesis failed")
+				}
+				if p.segmentAudioDone != nil {
+					// Each segment has its own TTS request ID. Retire it as soon
+					// as the source closes so long answers do not retain stale IDs.
+					done := p.segmentAudioDone
+					p.segmentAudioDone = nil
+					delete(n.tts, p.ttsID)
+					if sc.GetClose().GetReason() != 0 {
+						n.mu.Unlock()
+						done <- errors.New("speech synthesis failed")
+						return nil
+					}
+					tail := p.audio.flushPending(0, 0)
+					if !p.audioWaiting {
+						p.audioWaiting = true
+						n.waitAudio(p)
+					}
+					if len(tail) == 0 {
+						n.mu.Unlock()
+					} else if err := n.writeAudioLocked(ctx, p, k, append(binary.BigEndian.AppendUint32(nil, p.audioStream), tail...)); err != nil {
+						done <- err
+						return err
+					}
+					done <- nil
 					return nil
 				}
 				p.audioWaiting = false
@@ -757,8 +796,40 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 					p.listenOnStreamStart = true
 					stop = n.progress(p, decision.Route == "llm" && decision.Source != "dialogue_reset")
 				}
-				result, err = routed.ResolveDecision(p.ctx, text, decision)
-				stop()
+				resolveCtx := p.ctx
+				var speech *speechStream
+				if n.StreamLLMSpeech && decision.Route == "llm" && decision.Source != "dialogue_retry" && decision.Source != "dialogue_reset" {
+					speech = &speechStream{n: n, p: p, stop: stop}
+					resolveCtx = llm.WithTextDeltas(resolveCtx, speech.delta)
+				}
+				result, err = routed.ResolveDecision(resolveCtx, text, decision)
+				if speech == nil {
+					stop()
+				} else {
+					var streamed bool
+					streamed, err = speech.finish(err)
+					if streamed {
+						if p.ctx.Err() != nil {
+							return
+						}
+						if err != nil {
+							slog.Warn("native_stream_reply_failed", "request", requestTag(p.id), "error", err)
+						}
+						n.serverMu.Lock()
+						n.mu.Lock()
+						if !p.canceled {
+							if n.OnRoute != nil {
+								n.OnRoute(p.id, result.Route)
+							}
+							p.route = result.Route
+							p.outputPending = false
+						}
+						n.mu.Unlock()
+						n.serverMu.Unlock()
+						slog.Info("native_route", "request", requestTag(p.id), "route", result.Route, "streamed", true)
+						return
+					}
+				}
 			} else {
 				result, err = n.resolver.Resolve(p.ctx, text)
 			}

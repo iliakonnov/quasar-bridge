@@ -103,7 +103,7 @@ func TestMilestoneNamedMusicSelectionWithWakewordWhisper(t *testing.T) {
 	const tag = "1fb379a3-a415-567d-9bc5-977cd44928b3"
 	const missing = "Не нашёл на сайте трек с таким названием."
 	const ambiguous = "На сайте несколько треков с таким названием. Укажите прямую ссылку на нужный трек."
-	wantSpeech := []string{`<speaker is_whisper="true">` + missing, `<speaker is_whisper="true">` + ambiguous, "Спокойное море."}
+	wantSpeech := []string{`<speaker is_whisper="true">` + missing, `<speaker is_whisper="true">` + ambiguous, "sil <[150]> Спокойное море."}
 	var gotSpeech []string
 	for _, turn := range []struct {
 		id, question, tag, route, answer string

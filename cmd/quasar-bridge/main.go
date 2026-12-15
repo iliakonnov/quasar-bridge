@@ -389,6 +389,9 @@ func main() {
 			n.GateText = false
 			n.ShouldListen = cfg.ListenAfterReply
 			n.StopSpotter = stopSpotter
+			// TTS markup is transformed after the complete answer; preserve that
+			// contract until incremental markup handling is implemented.
+			n.StreamLLMSpeech = cfg.StreamLLMSpeech && !cfg.LLMTTSMarkup
 			if cfg.TTS.Enabled {
 				if cfg.TTS.BaseURL != "" {
 					n.Voice = voice.New(cfg.TTS, os.Getenv("QUASAR_TTS_API_KEY"))
