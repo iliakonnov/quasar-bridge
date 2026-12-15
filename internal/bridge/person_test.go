@@ -67,8 +67,10 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 	memClient := memory.New(memCfg, "")
 
 	var gotSystemPrompt, gotUserMsg string
+	var gotMessages []llm.Message
 	engine := &Engine{
 		LLM: personTestCompleter(func(_ context.Context, messages []llm.Message, _ bool) (string, error) {
+			gotMessages = append([]llm.Message(nil), messages...)
 			if len(messages) > 0 {
 				gotSystemPrompt = messages[0].Content
 			}
@@ -152,5 +154,22 @@ func TestMatchedUserPersonIDRecallAndSave(t *testing.T) {
 	}
 	if savedMsg != wantTagged {
 		t.Fatalf("saved user message=%q, want %q", savedMsg, wantTagged)
+	}
+
+	// Second turn in the same dialogue from a different speaker must preserve
+	// the first speaker's tag in dialogue history alongside the second speaker's tag.
+	const secondPerson = "PersId-second-person#OriginDeviceId-LG0000000000001357510000fe19bce9"
+	ctx2 := memory.WithUserLookup(t.Context(), func() string { return secondPerson })
+	if _, err := engine.Fallback(ctx2, "А мне что?"); err != nil {
+		t.Fatalf("second turn failed: %v", err)
+	}
+	if len(gotMessages) < 4 {
+		t.Fatalf("expected multi-turn messages, got %d: %+v", len(gotMessages), gotMessages)
+	}
+	if gotMessages[1].Content != wantTagged {
+		t.Fatalf("prior turn lost first speaker tag: %q", gotMessages[1].Content)
+	}
+	if gotMessages[3].Content != "[speaker: "+secondPerson+"] А мне что?" {
+		t.Fatalf("second turn missing second speaker tag: %q", gotMessages[3].Content)
 	}
 }

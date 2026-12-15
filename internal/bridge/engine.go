@@ -286,7 +286,7 @@ func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) 
 		return r, err
 	}
 	r.setModelAnswer(answer, e.TTSMarkup)
-	if !e.dialogue().Commit(ctx, ticket, text, r.Answer, private) {
+	if !e.dialogue().Commit(ctx, ticket, taggedText, r.Answer, private) {
 		return Resolution{Route: r.Route}, context.Canceled
 	}
 	if e.Memory != nil && e.MemoryConfig.AutoSaveEnabled() && !private && strings.TrimSpace(r.Answer) != "" {
